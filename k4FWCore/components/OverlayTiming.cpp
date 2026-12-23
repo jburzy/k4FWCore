@@ -117,14 +117,10 @@ StatusCode OverlayTiming::initialize() {
     return StatusCode::FAILURE;
   }
 
-  // An empty group, e.g. from a glob that matched nothing, would otherwise
-  // only fail once the first background event is requested
   const auto& inputFiles = m_inputFileNames.value();
-  for (size_t i = 0; i < inputFiles.size(); ++i) {
-    if (inputFiles[i].empty()) {
-      error() << "Background group " << i << " contains no files" << endmsg;
-      return StatusCode::FAILURE;
-    }
+  if (const auto empty = firstEmptyGroup(inputFiles)) {
+    error() << "Background group " << *empty << " contains no files" << endmsg;
+    return StatusCode::FAILURE;
   }
 
   m_bkgEvents =
@@ -191,18 +187,8 @@ StatusCode OverlayTiming::initialize() {
 
   // Copy the cellID encoding of the input collections over to the overlaid output collections.
   if (m_copyCellIDMetadata) {
-    for (const auto& [input, output] :
-         {std::make_pair(inputLocations("SimTrackerHits"), outputLocations("OutputSimTrackerHits")),
-          std::make_pair(inputLocations("SimCalorimeterHits"), outputLocations("OutputSimCalorimeterHits"))}) {
-      for (size_t i = 0; i < input.size(); ++i) {
-        const auto value = k4FWCore::getCellIDEncoding(input[i], this);
-        if (value.has_value()) {
-          k4FWCore::putCellIDEncoding(output[i], value.value(), this);
-        } else {
-          warning() << "No metadata found for " << input[i] << " when copying CellID metadata was requested" << endmsg;
-        }
-      }
-    }
+    copyCellIDMetadata(this, inputLocations("SimTrackerHits"), outputLocations("OutputSimTrackerHits"));
+    copyCellIDMetadata(this, inputLocations("SimCalorimeterHits"), outputLocations("OutputSimCalorimeterHits"));
   }
 
   return StatusCode::SUCCESS;
