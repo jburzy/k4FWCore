@@ -248,9 +248,118 @@ def write_tof_file(path, hits):
     writer.write_frame(frame, "events")
 
 
+# The digitized files test OverlayDigitized: a signal file with DIGITIZED_N_SIGNAL
+# events, each with the same tracker and calorimeter hits and their sim links, and
+# presampled background files with one event per entry. Calorimeter hits are given
+# as (cellID, energy, time), and DIGITIZED_THRESHOLD is applied to the merged energy.
+# The second group (digitized_background_b.root) and a copy of the first one
+# (digitized_background_renamed.root) store their hits under DIGITIZED_RENAMED.
+DIGITIZED_THRESHOLD = 0.6
+DIGITIZED_N_SIGNAL = 6
+DIGITIZED_N_BACKGROUND = 3
+DIGITIZED_N_BACKGROUND_B = 2
+DIGITIZED_RENAMED = ("BkgTrackerHits", "BkgCaloHits")
+DIGITIZED_ENCODINGS = {"TrackerHits": "system:4,layer:6", "CaloHits": "system:4,cell:20"}
+DIGITIZED_SIGNAL_TRACKER = [1, 2]  # cellIDs
+DIGITIZED_SIGNAL_CALO = [
+    (1, 5.0, 2.0),  # also in the background: energies summed, earliest time kept
+    (2, 0.5, 1.0),  # below the threshold alone, above it once merged
+    (3, 0.2, 3.0),  # below the threshold and not in the background: dropped with its link
+]
+
+
+def digitized_background(entry):
+    """Tracker cellIDs and calorimeter hits of background entry `entry`. The number
+    of tracker hits identifies the entry that was overlaid"""
+    tracker = [100 + 10 * entry + j for j in range(entry + 1)]
+    calo = [
+        (1, 1.0, 1.5),
+        (2, 0.3, 4.0),
+        (4, 0.4, 1.0),  # background only, below the threshold: dropped
+        (5, 2.0 + entry, 1.0),  # background only, above the threshold: kept
+    ]
+    return tracker, calo
+
+
+def digitized_background_b(entry):
+    """Entry `entry` of the second background group"""
+    return [500 + entry], [(1, 0.5, 0.5), (6, 1.0 + entry, 2.0)]
+
+
+def digitized_expected(entry, entry_b=None):
+    """Expected merged collections for a signal event overlaid with entry `entry` of the
+    first group and, if given, entry `entry_b` of the second: tracker cellIDs in order,
+    calorimeter {cellID: (energy, time)}, and the cellIDs of the hits that keep a link"""
+    tracker, _ = digitized_background(entry)
+    calo = {1: (6.0, 1.5), 2: (0.8, 1.0), 5: (2.0 + entry, 1.0)}
+    if entry_b is not None:
+        tracker = tracker + digitized_background_b(entry_b)[0]
+        calo[1] = (6.5, 0.5)
+        calo[6] = (1.0 + entry_b, 2.0)
+    return {
+        "tracker": DIGITIZED_SIGNAL_TRACKER + tracker,
+        "tracker_links": DIGITIZED_SIGNAL_TRACKER,
+        "calo": calo,
+        "calo_links": [1, 2],
+    }
+
+
+def write_digitized_file(
+    path, events, with_links, names=("TrackerHits", "CaloHits"), encodings=None
+):
+    """Writes one event per (tracker cellIDs, calorimeter hits) under `names`. With
+    with_links it adds sim hits with the same cellIDs and a link from every digitized hit
+    to its sim hit, and with encodings the cellID encoding metadata of the collections"""
+    writer = podio.root_io.Writer(path)
+    for tracker_cells, calo_hits_in in events:
+        frame = podio.Frame()
+        tracker_hits = edm4hep.TrackerHitPlaneCollection()
+        for cell_id in tracker_cells:
+            hit = tracker_hits.create()
+            hit.setCellID(cell_id)
+            hit.setTime(0.1)
+        calo_hits = edm4hep.CalorimeterHitCollection()
+        for cell_id, energy, time in calo_hits_in:
+            hit = calo_hits.create()
+            hit.setCellID(cell_id)
+            hit.setEnergy(energy)
+            hit.setTime(time)
+        if with_links:
+            sim_tracker_hits = edm4hep.SimTrackerHitCollection()
+            tracker_links = edm4hep.TrackerHitSimTrackerHitLinkCollection()
+            for hit in tracker_hits:
+                sim_hit = sim_tracker_hits.create()
+                sim_hit.setCellID(hit.getCellID())
+                link = tracker_links.create()
+                link.setFrom(edm4hep.TrackerHit(hit))
+                link.setTo(sim_hit)
+                link.setWeight(1.0)
+            sim_calo_hits = edm4hep.SimCalorimeterHitCollection()
+            calo_links = edm4hep.CaloHitSimCaloHitLinkCollection()
+            for hit in calo_hits:
+                sim_hit = sim_calo_hits.create()
+                sim_hit.setCellID(hit.getCellID())
+                link = calo_links.create()
+                link.setFrom(hit)
+                link.setTo(sim_hit)
+                link.setWeight(1.0)
+            frame.put(sim_tracker_hits, "SimTrackerHits")
+            frame.put(tracker_links, "TrackerHitLinks")
+            frame.put(sim_calo_hits, "SimCalorimeterHits")
+            frame.put(calo_links, "CaloHitLinks")
+        frame.put(tracker_hits, names[0])
+        frame.put(calo_hits, names[1])
+        writer.write_frame(frame, "events")
+    if encodings:
+        metadata = podio.Frame()
+        for name, encoding in encodings.items():
+            metadata.put_parameter(f"{name}__CellIDEncoding", encoding)
+        writer.write_frame(metadata, "metadata")
+
+
 def main():
     parser = argparse.ArgumentParser(
-        description="Write the background input for the OverlayTiming tests"
+        description="Write the background input for the OverlayTiming and OverlayDigitized tests"
     )
     parser.add_argument("--output-dir", default="overlay_background")
     args = parser.parse_args()
@@ -282,6 +391,28 @@ def main():
     )
     write_tof_file(os.path.join(args.output_dir, "tof_signal.root"), TOF_SIGNAL_HITS)
     write_tof_file(os.path.join(args.output_dir, "tof_background.root"), TOF_BACKGROUND_HITS)
+    write_digitized_file(
+        os.path.join(args.output_dir, "digitized_signal.root"),
+        [(DIGITIZED_SIGNAL_TRACKER, DIGITIZED_SIGNAL_CALO)] * DIGITIZED_N_SIGNAL,
+        with_links=True,
+        encodings=DIGITIZED_ENCODINGS,
+    )
+    background = [digitized_background(entry) for entry in range(DIGITIZED_N_BACKGROUND)]
+    write_digitized_file(
+        os.path.join(args.output_dir, "digitized_background.root"), background, with_links=False
+    )
+    write_digitized_file(
+        os.path.join(args.output_dir, "digitized_background_renamed.root"),
+        background,
+        with_links=False,
+        names=DIGITIZED_RENAMED,
+    )
+    write_digitized_file(
+        os.path.join(args.output_dir, "digitized_background_b.root"),
+        [digitized_background_b(entry) for entry in range(DIGITIZED_N_BACKGROUND_B)],
+        with_links=False,
+        names=DIGITIZED_RENAMED,
+    )
 
 
 if __name__ == "__main__":

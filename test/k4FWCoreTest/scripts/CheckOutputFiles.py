@@ -30,6 +30,11 @@ from collections import Counter
 from CreateOverlayBackgroundFiles import (
     CALO_MERGE_EXPECTED,
     CALO_MERGE_EXPECTED_CROPPED,
+    DIGITIZED_ENCODINGS,
+    DIGITIZED_N_BACKGROUND,
+    DIGITIZED_N_BACKGROUND_B,
+    DIGITIZED_N_SIGNAL,
+    DIGITIZED_SIGNAL_TRACKER,
     GROUP_A,
     GROUP_B,
     HIT_MOMENTUM,
@@ -40,6 +45,7 @@ from CreateOverlayBackgroundFiles import (
     TOF_EXPECTED_SHIFT,
     TOF_SIGNAL_HITS,
     background_tag,
+    digitized_expected,
     particle_momentum,
 )
 from OverlayRandomMixConfig import DELTA_T, N_BX, N_EVENTS, NUMBER_BACKGROUND
@@ -920,6 +926,103 @@ def check_tof_overlay(filename, apply_time_of_flight):
 
 check_tof_overlay("overlay_tof.root", True)
 check_tof_overlay("overlay_no_tof.root", False)
+
+
+def check_digitized_overlay(filename, entries):
+    """Checks an output of OverlayDigitized (see digitized_expected in
+    CreateOverlayBackgroundFiles.py): the merged tracker and calorimeter hits and the
+    sim links re-pointed to them. `entries` gives the background entries overlaid on
+    an event from its event number, None if they were drawn at random. Returns the
+    entries of the first group, in event order."""
+    print(f'Checking file "{filename}" for the overlay of digitized background')
+    check_events(filename, DIGITIZED_N_SIGNAL)
+    drawn = []
+    for i, frame in enumerate(podio.reading.get_reader(filename).get("events")):
+        tracker_hits = frame.get("MergedTrackerHits")
+        if entries is None:
+            # A random entry is identified by its number of background tracker hits
+            entry = len(tracker_hits) - len(DIGITIZED_SIGNAL_TRACKER) - 1
+            if not 0 <= entry < DIGITIZED_N_BACKGROUND:
+                raise RuntimeError(
+                    f"Event {i}: {len(tracker_hits)} tracker hits do not match any background entry"
+                )
+            expected = digitized_expected(entry)
+        else:
+            expected = digitized_expected(*entries(frame.get("EventHeader")[0].getEventNumber()))
+            entry = None
+        drawn.append(entry)
+        cell_ids = [hit.getCellID() for hit in tracker_hits]
+        if cell_ids != expected["tracker"]:
+            raise RuntimeError(
+                f"Event {i}: expected the tracker hits {expected['tracker']}, got {cell_ids}"
+            )
+        calo = {
+            hit.getCellID(): (hit.getEnergy(), hit.getTime())
+            for hit in frame.get("MergedCaloHits")
+        }
+        if sorted(calo) != sorted(expected["calo"]):
+            raise RuntimeError(
+                f"Event {i}: expected the calorimeter cells {sorted(expected['calo'])}, got {sorted(calo)}"
+            )
+        for cell_id, (energy, time) in expected["calo"].items():
+            if abs(calo[cell_id][0] - energy) > 1e-5 or calo[cell_id][1] != time:
+                raise RuntimeError(
+                    f"Event {i}: cell {cell_id} has (energy, time) {calo[cell_id]}, expected {(energy, time)}"
+                )
+        for links_name, hits_name, key in (
+            ("MergedTrackerHitLinks", "MergedTrackerHits", "tracker_links"),
+            ("MergedCaloHitLinks", "MergedCaloHits", "calo_links"),
+        ):
+            hits_id = frame.get(hits_name).getID()
+            linked = []
+            for link in frame.get(links_name):
+                if link.getFrom().getObjectID().collectionID != hits_id:
+                    raise RuntimeError(
+                        f"Event {i}: a link in {links_name} does not point to {hits_name}"
+                    )
+                if link.getFrom().getCellID() != link.getTo().getCellID():
+                    raise RuntimeError(
+                        f"Event {i}: a link in {links_name} points to the wrong sim hit"
+                    )
+                linked.append(link.getFrom().getCellID())
+            if sorted(linked) != expected[key]:
+                raise RuntimeError(
+                    f"Event {i}: expected links from the hits {expected[key]}, got {sorted(linked)}"
+                )
+    return drawn
+
+
+check_digitized_overlay("overlay_digitized.root", lambda evt: (evt % DIGITIZED_N_BACKGROUND,))
+check_metadata(
+    "overlay_digitized.root",
+    {f"Merged{name}__CellIDEncoding": encoding for name, encoding in DIGITIZED_ENCODINGS.items()},
+)
+check_digitized_overlay(
+    "overlay_digitized_two_groups.root",
+    lambda evt: (evt % DIGITIZED_N_BACKGROUND, evt % DIGITIZED_N_BACKGROUND_B),
+)
+digitized_draws = {
+    filename: check_digitized_overlay(filename, None)
+    for filename in (
+        "overlay_digitized_random.root",
+        "overlay_digitized_random_repeat.root",
+        "overlay_digitized_random_other_seed.root",
+    )
+}
+if (
+    digitized_draws["overlay_digitized_random_repeat.root"]
+    != digitized_draws["overlay_digitized_random.root"]
+):
+    raise RuntimeError(
+        "Rerunning OverlayDigitized with the same seed overlaid different background entries"
+    )
+if (
+    digitized_draws["overlay_digitized_random_other_seed.root"]
+    == digitized_draws["overlay_digitized_random.root"]
+):
+    raise RuntimeError(
+        "Running OverlayDigitized with a different seed overlaid the same background entries"
+    )
 
 reader = podio.reading.get_reader("functional_random_filter.root")
 frames = reader.get("events")

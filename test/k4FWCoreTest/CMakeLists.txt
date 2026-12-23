@@ -322,6 +322,17 @@ add_test_fwcore(OverlayTimingCaloMergeCropped options/TestOverlayTimingCaloMerge
 add_test_fwcore(OverlayTimingTimeOfFlight options/TestOverlayTimingTimeOfFlight.py ADD_TO_CHECK_FILES PROPERTIES FIXTURES_REQUIRED OverlayBackgroundFiles)
 # Same, selected by their absolute time
 add_test_fwcore(OverlayTimingNoTimeOfFlight options/TestOverlayTimingTimeOfFlight.py --IOSvc.Output=overlay_no_tof.root --OverlayTiming.ApplyTimeOfFlight=False ADD_TO_CHECK_FILES PROPERTIES FIXTURES_REQUIRED OverlayBackgroundFiles)
+# Presampled (digitized) background: tracker hits concatenated, calorimeter hits merged and thresholded, links re-pointed
+add_test_fwcore(OverlayDigitized options/TestOverlayDigitized.py ADD_TO_CHECK_FILES PROPERTIES FIXTURES_REQUIRED OverlayBackgroundFiles)
+# Random background entries, then the same configuration again, with the same and with a different seed, to check that the draws are reproducible
+add_test_fwcore(OverlayDigitizedRandom options/TestOverlayDigitized.py --IOSvc.Output=overlay_digitized_random.root --OverlayDigitized.UseEventNumberAsIndex=False ADD_TO_CHECK_FILES PROPERTIES FIXTURES_REQUIRED OverlayBackgroundFiles)
+add_test_fwcore(OverlayDigitizedRandomRepeat options/TestOverlayDigitized.py --IOSvc.Output=overlay_digitized_random_repeat.root --OverlayDigitized.UseEventNumberAsIndex=False ADD_TO_CHECK_FILES PROPERTIES FIXTURES_REQUIRED OverlayBackgroundFiles)
+add_test_fwcore(OverlayDigitizedRandomOtherSeed options/TestOverlayDigitized.py --IOSvc.Output=overlay_digitized_random_other_seed.root --OverlayDigitized.UseEventNumberAsIndex=False --UniqueIDGenSvc.Seed=987654321 ADD_TO_CHECK_FILES PROPERTIES FIXTURES_REQUIRED OverlayBackgroundFiles)
+# Two background groups, read under collection names that differ from the signal ones
+add_test_fwcore(OverlayDigitizedTwoGroups options/TestOverlayDigitizedTwoGroups.py ADD_TO_CHECK_FILES PROPERTIES FIXTURES_REQUIRED OverlayBackgroundFiles)
+# Inconsistent configuration: two thresholds for one calorimeter collection
+add_test_fwcore(OverlayDigitizedBadConfig options/TestOverlayDigitized.py --IOSvc.Output=overlay_digitized_bad_config.root --OverlayDigitized.CaloThresholds 0.6 0.6
+                PROPERTIES FIXTURES_REQUIRED OverlayBackgroundFiles PASS_REGULAR_EXPRESSION "must have the same length")
 
 add_test(NAME check_broken_pipe
          COMMAND bash -c "[ $(${K4RUN} options/ExampleFunctionalProducer.py | head -n 2 | wc -l) = 2 ]"
