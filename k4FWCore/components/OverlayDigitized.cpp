@@ -22,11 +22,31 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <random>
 #include <unordered_map>
 
 DECLARE_COMPONENT(OverlayDigitized)
+
+namespace {
+// Re-points the signal sim links to the merged hits. sigToOut maps a signal hit index to its
+// index in the merged collection, -1 if it was dropped (its links are dropped too).
+template <typename LinkCollection, typename HitCollection>
+void repointLinks(const LinkCollection& links, std::uint32_t signalID, const std::vector<std::ptrdiff_t>& sigToOut,
+                  const HitCollection& merged, LinkCollection& out) {
+  for (const auto& link : links) {
+    const auto from = link.getFrom().getObjectID();
+    if (from.collectionID != signalID || sigToOut[from.index] < 0) {
+      continue;
+    }
+    auto newLink = out.create();
+    newLink.setFrom(merged[sigToOut[from.index]]);
+    newLink.setTo(link.getTo());
+    newLink.setWeight(link.getWeight());
+  }
+}
+} // namespace
 
 StatusCode OverlayDigitized::initialize() {
   m_uidSvc = service<IUniqueIDGenSvc>("UniqueIDGenSvc", true);
@@ -40,18 +60,26 @@ StatusCode OverlayDigitized::initialize() {
     error() << "Background group " << *empty << " contains no files" << endmsg;
     return StatusCode::FAILURE;
   }
+
+  const auto trkIn = inputLocations("TrackerHits");
   const auto caloIn = inputLocations("CaloHits");
+  m_bkgTrackerNames = m_bkgTrackerHits.empty() ? trkIn : m_bkgTrackerHits.value();
+  m_bkgCaloNames = m_bkgCaloHits.empty() ? caloIn : m_bkgCaloHits.value();
+  if (inputLocations("TrackerLinks").size() != trkIn.size() ||
+      outputLocations("OutputTrackerHits").size() != trkIn.size() ||
+      outputLocations("OutputTrackerLinks").size() != trkIn.size() || m_bkgTrackerNames.size() != trkIn.size()) {
+    error() << "TrackerHits, TrackerLinks, OutputTrackerHits, OutputTrackerLinks and BackgroundTrackerHits must have "
+               "the same length"
+            << endmsg;
+    return StatusCode::FAILURE;
+  }
   if (inputLocations("CaloLinks").size() != caloIn.size() ||
       outputLocations("OutputCaloHits").size() != caloIn.size() ||
-      outputLocations("OutputCaloLinks").size() != caloIn.size() || m_bkgCaloHits.size() != caloIn.size() ||
+      outputLocations("OutputCaloLinks").size() != caloIn.size() || m_bkgCaloNames.size() != caloIn.size() ||
       m_thresholds.size() != caloIn.size()) {
     error() << "CaloHits, CaloLinks, OutputCaloHits, OutputCaloLinks, BackgroundCaloHits and CaloThresholds must "
                "have the same length"
             << endmsg;
-    return StatusCode::FAILURE;
-  }
-  if (m_bkgTrackerHits.size() != outputLocations("OutputBackgroundTrackerHits").size()) {
-    error() << "BackgroundTrackerHits and OutputBackgroundTrackerHits must have the same length" << endmsg;
     return StatusCode::FAILURE;
   }
 
@@ -67,14 +95,16 @@ StatusCode OverlayDigitized::initialize() {
   }
 
   if (m_copyCellIDMetadata) {
+    copyCellIDMetadata(this, trkIn, outputLocations("OutputTrackerHits"));
     copyCellIDMetadata(this, caloIn, outputLocations("OutputCaloHits"));
-    copyCellIDMetadata(this, m_trackerCellIDFrom.value(), outputLocations("OutputBackgroundTrackerHits"));
   }
   return StatusCode::SUCCESS;
 }
 
 digiRetType
 OverlayDigitized::operator()(const edm4hep::EventHeaderCollection& headers,
+                             const std::vector<const edm4hep::TrackerHitPlaneCollection*>& trackerHits,
+                             const std::vector<const edm4hep::TrackerHitSimTrackerHitLinkCollection*>& trackerLinks,
                              const std::vector<const edm4hep::CalorimeterHitCollection*>& caloHits,
                              const std::vector<const edm4hep::CaloHitSimCaloHitLinkCollection*>& caloLinks) const {
   const auto evt = headers[0].getEventNumber();
@@ -90,32 +120,41 @@ OverlayDigitized::operator()(const edm4hep::EventHeaderCollection& headers,
     frames.push_back(m_bkgEvents->getEntry(group, entry));
   }
 
+  // Tracker: signal hits followed by the background hits
   std::vector<edm4hep::TrackerHitPlaneCollection> outTrk;
-  for (const auto& name : m_bkgTrackerHits.value()) {
+  std::vector<edm4hep::TrackerHitSimTrackerHitLinkCollection> outTrkLinks;
+  for (size_t i = 0; i < trackerHits.size(); ++i) {
+    const auto& sig = *trackerHits[i];
     auto& out = outTrk.emplace_back();
+    std::vector<std::ptrdiff_t> sigToOut(sig.size());
+    for (size_t k = 0; k < sig.size(); ++k) {
+      sigToOut[k] = out.size();
+      out.push_back(sig[k].clone());
+    }
     for (const auto& frame : frames) {
-      for (const auto& hit : frame.get<edm4hep::TrackerHitPlaneCollection>(name)) {
+      for (const auto& hit : frame.get<edm4hep::TrackerHitPlaneCollection>(m_bkgTrackerNames[i])) {
         out.push_back(hit.clone());
       }
     }
+    repointLinks(*trackerLinks[i], sig.getID(), sigToOut, out, outTrkLinks.emplace_back());
+    debug() << inputLocations("TrackerHits")[i] << ": " << sig.size() << " signal and " << out.size() - sig.size()
+            << " background hits" << endmsg;
   }
 
+  // Calorimeters: merged by cellID, then the threshold on the merged energy
   std::vector<edm4hep::CalorimeterHitCollection> outCalo;
-  std::vector<edm4hep::CaloHitSimCaloHitLinkCollection> outLinks;
+  std::vector<edm4hep::CaloHitSimCaloHitLinkCollection> outCaloLinks;
   for (size_t i = 0; i < caloHits.size(); ++i) {
     const auto& sig = *caloHits[i];
-
     std::vector<edm4hep::MutableCalorimeterHit> merged;
     std::unordered_map<std::uint64_t, std::size_t> byCell;
-    std::vector<std::size_t> sigToMerged(sig.size());
-    for (size_t k = 0; k < sig.size(); ++k) {
-      sigToMerged[k] = merged.size();
-      byCell.emplace(sig[k].getCellID(), merged.size());
-      merged.push_back(sig[k].clone());
+    for (const auto& hit : sig) {
+      byCell.emplace(hit.getCellID(), merged.size());
+      merged.push_back(hit.clone());
     }
     std::size_t nShared = 0;
     for (const auto& frame : frames) {
-      for (const auto& hit : frame.get<edm4hep::CalorimeterHitCollection>(m_bkgCaloHits.value()[i])) {
+      for (const auto& hit : frame.get<edm4hep::CalorimeterHitCollection>(m_bkgCaloNames[i])) {
         if (auto it = byCell.find(hit.getCellID()); it != byCell.end()) {
           auto& m = merged[it->second];
           m.setEnergy(m.getEnergy() + hit.getEnergy());
@@ -138,26 +177,12 @@ OverlayDigitized::operator()(const edm4hep::EventHeaderCollection& headers,
         out.push_back(merged[k]);
       }
     }
-
-    auto& links = outLinks.emplace_back();
-    const auto sigID = sig.getID();
-    for (const auto& link : *caloLinks[i]) {
-      const auto from = link.getFrom().getObjectID();
-      if (from.collectionID != sigID) {
-        continue;
-      }
-      const auto o = mergedToOut[sigToMerged[from.index]];
-      if (o < 0) {
-        continue;
-      }
-      auto newLink = links.create();
-      newLink.setFrom(out[o]);
-      newLink.setTo(link.getTo());
-      newLink.setWeight(link.getWeight());
-    }
+    // Signal hits are the first entries of merged
+    mergedToOut.resize(sig.size());
+    repointLinks(*caloLinks[i], sig.getID(), mergedToOut, out, outCaloLinks.emplace_back());
     debug() << inputLocations("CaloHits")[i] << ": " << sig.size() << " signal hits, " << merged.size() - sig.size()
             << " background-only cells, " << nShared << " shared cells, " << out.size() << " above threshold "
             << threshold << endmsg;
   }
-  return std::make_tuple(std::move(outTrk), std::move(outCalo), std::move(outLinks));
+  return std::make_tuple(std::move(outTrk), std::move(outTrkLinks), std::move(outCalo), std::move(outCaloLinks));
 }
