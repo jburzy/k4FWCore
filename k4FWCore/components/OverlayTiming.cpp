@@ -117,6 +117,8 @@ StatusCode OverlayTiming::initialize() {
     return StatusCode::FAILURE;
   }
 
+  // An empty group, e.g. from a glob that matched nothing, would otherwise
+  // only fail once the first background event is requested
   const auto& inputFiles = m_inputFileNames.value();
   if (const auto empty = firstEmptyGroup(inputFiles)) {
     error() << "Background group " << *empty << " contains no files" << endmsg;

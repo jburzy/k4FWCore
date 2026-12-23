@@ -30,8 +30,8 @@
 DECLARE_COMPONENT(OverlayDigitized)
 
 namespace {
-// Re-points the signal sim links to the merged hits. sigToOut maps a signal hit index to its
-// index in the merged collection, -1 if it was dropped (its links are dropped too).
+// Writes the links of the signal hits again, pointing to the merged hits. sigToOut gives the
+// position of each signal hit in the merged collection, or -1 if the hit and its links were dropped.
 template <typename LinkCollection, typename HitCollection>
 void repointLinks(const LinkCollection& links, std::uint32_t signalID, const std::vector<std::ptrdiff_t>& sigToOut,
                   const HitCollection& merged, LinkCollection& out) {
@@ -83,7 +83,7 @@ StatusCode OverlayDigitized::initialize() {
     return StatusCode::FAILURE;
   }
 
-  // Sequential mode: each group is one stream, read by entry
+  // Each group is read as a single stream, by entry
   m_bkgEvents = std::make_unique<EventHolder>(inputFiles, false, true, name());
   for (size_t group = 0; group < m_bkgEvents->size(); ++group) {
     if (m_bkgEvents->numberOfEvents(group) == 0) {
@@ -120,7 +120,7 @@ OverlayDigitized::operator()(const edm4hep::EventHeaderCollection& headers,
     frames.push_back(m_bkgEvents->getEntry(group, entry));
   }
 
-  // Tracker: signal hits followed by the background hits
+  // The tracker hits are the signal hits followed by the background hits
   std::vector<edm4hep::TrackerHitPlaneCollection> outTrk;
   std::vector<edm4hep::TrackerHitSimTrackerHitLinkCollection> outTrkLinks;
   for (size_t i = 0; i < trackerHits.size(); ++i) {
@@ -141,7 +141,7 @@ OverlayDigitized::operator()(const edm4hep::EventHeaderCollection& headers,
             << " background hits" << endmsg;
   }
 
-  // Calorimeters: merged by cellID, then the threshold on the merged energy
+  // The calorimeter hits are combined by cellID, then the threshold is applied
   std::vector<edm4hep::CalorimeterHitCollection> outCalo;
   std::vector<edm4hep::CaloHitSimCaloHitLinkCollection> outCaloLinks;
   for (size_t i = 0; i < caloHits.size(); ++i) {
@@ -177,7 +177,7 @@ OverlayDigitized::operator()(const edm4hep::EventHeaderCollection& headers,
         out.push_back(merged[k]);
       }
     }
-    // Signal hits are the first entries of merged
+    // The signal hits come first in merged
     mergedToOut.resize(sig.size());
     repointLinks(*caloLinks[i], sig.getID(), mergedToOut, out, outCaloLinks.emplace_back());
     debug() << inputLocations("CaloHits")[i] << ": " << sig.size() << " signal hits, " << merged.size() - sig.size()

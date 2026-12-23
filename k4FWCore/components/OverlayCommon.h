@@ -19,8 +19,7 @@
 #ifndef K4FWCORE_OVERLAYCOMMON_H
 #define K4FWCORE_OVERLAYCOMMON_H
 
-// Pieces shared by the overlay algorithms (OverlayTiming, OverlayDigitized):
-// the background event holder and the cellID metadata handling.
+// Code shared by the overlay algorithms OverlayTiming and OverlayDigitized
 
 #include <GaudiKernel/GaudiException.h>
 #include <GaudiKernel/StatusCode.h>
@@ -141,18 +140,17 @@ struct EventHolder {
     return frame;
   }
 
-  // Number of events of a group. Sequential mode only, where a group is one stream.
+  // Number of events in a group. Only for sequential mode, where a group is one stream.
   size_t numberOfEvents(int group) const { return m_totalNumberOfEvents[group].front(); }
 
-  // Reads entry `entry` of a group's stream without moving its cursor. Sequential mode only.
+  // Reads an entry of a group's stream without moving its cursor. Only for sequential mode.
   podio::Frame getEntry(int group, size_t entry) {
     std::lock_guard<std::mutex> lock(m_ioMutex);
     return m_rootFileReaders[group].readEvent(entry);
   }
 };
 
-// Index of the first background group without files, if any. An empty group, e.g. from a
-// glob that matched nothing, would otherwise only fail once its first event is requested.
+// Index of the first background group without files, if there is one
 inline std::optional<size_t> firstEmptyGroup(const std::vector<std::vector<std::string>>& fileNames) {
   for (size_t i = 0; i < fileNames.size(); ++i) {
     if (fileNames[i].empty()) {

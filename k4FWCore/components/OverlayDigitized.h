@@ -19,23 +19,23 @@
 #ifndef K4FWCORE_OVERLAYDIGITIZED_H
 #define K4FWCORE_OVERLAYDIGITIZED_H
 
-/** Overlay of presampled (already digitized) background events
+/** Overlay of digitized background
 
-    For every signal event one background event is read from each group of
-    presampled files, either a random one or, with UseEventNumberAsIndex, the
-    entry given by the signal event number.
+    This algorithm overlays presampled background events, which are already
+    digitized, on top of digitized signal events. For every signal event one
+    background event is read from each group of input files. The event is chosen
+    at random, or with UseEventNumberAsIndex it is the entry given by the signal
+    event number.
 
-    Every overlaid collection is written as a new, merged collection, together
-    with the signal sim links re-pointed to the merged hits; downstream
-    algorithms read the merged collections instead of the signal ones.
+    Each overlaid collection is written to a new collection, and the links from
+    the signal hits to their simulated hits are written again so that they point
+    to the new hits. A tracker hit collection holds the signal hits followed by
+    the background hits. Calorimeter hits are combined by cellID. If a signal hit
+    and a background hit have the same cellID, their energies are added and the
+    earlier time is kept. The threshold of each calorimeter collection
+    (CaloThresholds) is then applied to the combined energy, so the signal and the
+    background should be digitized without a threshold.
 
-    Tracker hits: the merged collection holds the signal hits followed by the
-    background hits.
-
-    Calorimeter hits: signal and background hits are merged by cellID (energies
-    summed, earliest time kept, energy errors added in quadrature), then the
-    threshold of the collection (CaloThresholds) is applied to the merged
-    energy, so the digitization of signal and background should not apply one.
 **/
 
 #include <Gaudi/Property.h>
@@ -89,8 +89,8 @@ private:
       this, "BackgroundFileNames", {}, "List of groups of presampled input files, one group per background source"};
   Gaudi::Property<bool> m_useEventNumber{
       this, "UseEventNumberAsIndex", false,
-      "Overlay entry (signal event number modulo group size) instead of a random entry, e.g. to pair signal and "
-      "background events that were produced with the same event numbers"};
+      "Overlay the background entry given by the signal event number (modulo the number of entries) instead of a "
+      "random one, to pair signal and background events produced with the same event numbers"};
   Gaudi::Property<std::vector<std::string>> m_bkgTrackerHits{
       this,
       "BackgroundTrackerHits",
