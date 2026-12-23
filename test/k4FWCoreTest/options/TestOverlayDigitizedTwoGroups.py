@@ -18,8 +18,9 @@
 #
 
 # Tests OverlayDigitized with two background groups, read under collection names that
-# differ from the signal ones (BackgroundTrackerHits, BackgroundCaloHits): each signal
-# event gets one entry of each group, chosen by its event number.
+# differ from the signal ones (BackgroundTrackerHits, BackgroundTrackerHits3D and
+# BackgroundCaloHits). Each signal event gets one entry of each group, chosen by its
+# event number.
 # The inputs and the expected results are in CreateOverlayBackgroundFiles.py.
 
 from Gaudi.Configuration import INFO
@@ -45,12 +46,17 @@ overlay.BackgroundFileNames = [
     ["overlay_background/digitized_background_b.root"],
 ]
 overlay.BackgroundTrackerHits = [DIGITIZED_RENAMED[0]]
-overlay.BackgroundCaloHits = [DIGITIZED_RENAMED[1]]
+overlay.BackgroundTrackerHits3D = [DIGITIZED_RENAMED[1]]
+overlay.BackgroundCaloHits = [DIGITIZED_RENAMED[2]]
 overlay.UseEventNumberAsIndex = True
 overlay.TrackerHits = ["TrackerHits"]
 overlay.TrackerLinks = ["TrackerHitLinks"]
 overlay.OutputTrackerHits = ["MergedTrackerHits"]
 overlay.OutputTrackerLinks = ["MergedTrackerHitLinks"]
+overlay.TrackerHits3D = ["TrackerHits3D"]
+overlay.TrackerLinks3D = ["TrackerHit3DLinks"]
+overlay.OutputTrackerHits3D = ["MergedTrackerHits3D"]
+overlay.OutputTrackerLinks3D = ["MergedTrackerHit3DLinks"]
 overlay.CaloHits = ["CaloHits"]
 overlay.CaloLinks = ["CaloHitLinks"]
 overlay.OutputCaloHits = ["MergedCaloHits"]

@@ -46,6 +46,25 @@ void repointLinks(const LinkCollection& links, std::uint32_t signalID, const std
     newLink.setWeight(link.getWeight());
   }
 }
+
+// Writes the signal hits followed by the background hits of every frame, and the links of
+// the signal hits pointing to their copies
+template <typename HitCollection>
+void mergeTrackerHits(const HitCollection& signal, const edm4hep::TrackerHitSimTrackerHitLinkCollection& links,
+                      const std::vector<podio::Frame>& frames, const std::string& background, HitCollection& out,
+                      edm4hep::TrackerHitSimTrackerHitLinkCollection& outLinks) {
+  std::vector<std::ptrdiff_t> sigToOut(signal.size());
+  for (size_t k = 0; k < signal.size(); ++k) {
+    sigToOut[k] = out.size();
+    out.push_back(signal[k].clone());
+  }
+  for (const auto& frame : frames) {
+    for (const auto& hit : frame.get<HitCollection>(background)) {
+      out.push_back(hit.clone());
+    }
+  }
+  repointLinks(links, signal.getID(), sigToOut, out, outLinks);
+}
 } // namespace
 
 StatusCode OverlayDigitized::initialize() {
@@ -73,6 +92,17 @@ StatusCode OverlayDigitized::initialize() {
             << endmsg;
     return StatusCode::FAILURE;
   }
+  const auto trk3DIn = inputLocations("TrackerHits3D");
+  m_bkgTracker3DNames = m_bkgTrackerHits3D.empty() ? trk3DIn : m_bkgTrackerHits3D.value();
+  if (inputLocations("TrackerLinks3D").size() != trk3DIn.size() ||
+      outputLocations("OutputTrackerHits3D").size() != trk3DIn.size() ||
+      outputLocations("OutputTrackerLinks3D").size() != trk3DIn.size() ||
+      m_bkgTracker3DNames.size() != trk3DIn.size()) {
+    error() << "TrackerHits3D, TrackerLinks3D, OutputTrackerHits3D, OutputTrackerLinks3D and BackgroundTrackerHits3D "
+               "must have the same length"
+            << endmsg;
+    return StatusCode::FAILURE;
+  }
   if (inputLocations("CaloLinks").size() != caloIn.size() ||
       outputLocations("OutputCaloHits").size() != caloIn.size() ||
       outputLocations("OutputCaloLinks").size() != caloIn.size() || m_bkgCaloNames.size() != caloIn.size() ||
@@ -96,6 +126,7 @@ StatusCode OverlayDigitized::initialize() {
 
   if (m_copyCellIDMetadata) {
     copyCellIDMetadata(this, trkIn, outputLocations("OutputTrackerHits"));
+    copyCellIDMetadata(this, trk3DIn, outputLocations("OutputTrackerHits3D"));
     copyCellIDMetadata(this, caloIn, outputLocations("OutputCaloHits"));
   }
   return StatusCode::SUCCESS;
@@ -105,6 +136,8 @@ digiRetType
 OverlayDigitized::operator()(const edm4hep::EventHeaderCollection& headers,
                              const std::vector<const edm4hep::TrackerHitPlaneCollection*>& trackerHits,
                              const std::vector<const edm4hep::TrackerHitSimTrackerHitLinkCollection*>& trackerLinks,
+                             const std::vector<const edm4hep::TrackerHit3DCollection*>& trackerHits3D,
+                             const std::vector<const edm4hep::TrackerHitSimTrackerHitLinkCollection*>& trackerLinks3D,
                              const std::vector<const edm4hep::CalorimeterHitCollection*>& caloHits,
                              const std::vector<const edm4hep::CaloHitSimCaloHitLinkCollection*>& caloLinks) const {
   const auto evt = headers[0].getEventNumber();
@@ -124,21 +157,14 @@ OverlayDigitized::operator()(const edm4hep::EventHeaderCollection& headers,
   std::vector<edm4hep::TrackerHitPlaneCollection> outTrk;
   std::vector<edm4hep::TrackerHitSimTrackerHitLinkCollection> outTrkLinks;
   for (size_t i = 0; i < trackerHits.size(); ++i) {
-    const auto& sig = *trackerHits[i];
-    auto& out = outTrk.emplace_back();
-    std::vector<std::ptrdiff_t> sigToOut(sig.size());
-    for (size_t k = 0; k < sig.size(); ++k) {
-      sigToOut[k] = out.size();
-      out.push_back(sig[k].clone());
-    }
-    for (const auto& frame : frames) {
-      for (const auto& hit : frame.get<edm4hep::TrackerHitPlaneCollection>(m_bkgTrackerNames[i])) {
-        out.push_back(hit.clone());
-      }
-    }
-    repointLinks(*trackerLinks[i], sig.getID(), sigToOut, out, outTrkLinks.emplace_back());
-    debug() << inputLocations("TrackerHits")[i] << ": " << sig.size() << " signal and " << out.size() - sig.size()
-            << " background hits" << endmsg;
+    mergeTrackerHits(*trackerHits[i], *trackerLinks[i], frames, m_bkgTrackerNames[i], outTrk.emplace_back(),
+                     outTrkLinks.emplace_back());
+  }
+  std::vector<edm4hep::TrackerHit3DCollection> outTrk3D;
+  std::vector<edm4hep::TrackerHitSimTrackerHitLinkCollection> outTrkLinks3D;
+  for (size_t i = 0; i < trackerHits3D.size(); ++i) {
+    mergeTrackerHits(*trackerHits3D[i], *trackerLinks3D[i], frames, m_bkgTracker3DNames[i], outTrk3D.emplace_back(),
+                     outTrkLinks3D.emplace_back());
   }
 
   // The calorimeter hits are combined by cellID, then the threshold is applied
@@ -184,5 +210,6 @@ OverlayDigitized::operator()(const edm4hep::EventHeaderCollection& headers,
             << " background-only cells, " << nShared << " shared cells, " << out.size() << " above threshold "
             << threshold << endmsg;
   }
-  return std::make_tuple(std::move(outTrk), std::move(outTrkLinks), std::move(outCalo), std::move(outCaloLinks));
+  return std::make_tuple(std::move(outTrk), std::move(outTrkLinks), std::move(outTrk3D), std::move(outTrkLinks3D),
+                         std::move(outCalo), std::move(outCaloLinks));
 }

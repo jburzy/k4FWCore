@@ -29,12 +29,13 @@
 
     Each overlaid collection is written to a new collection, and the links from
     the signal hits to their simulated hits are written again so that they point
-    to the new hits. A tracker hit collection holds the signal hits followed by
-    the background hits. Calorimeter hits are combined by cellID. If a signal hit
-    and a background hit have the same cellID, their energies are added and the
-    earlier time is kept. The threshold of each calorimeter collection
-    (CaloThresholds) is then applied to the combined energy, so the signal and the
-    background should be digitized without a threshold.
+    to the new hits. A tracker hit collection, of TrackerHitPlane or TrackerHit3D
+    hits, holds the signal hits followed by the background hits. Calorimeter hits
+    are combined by cellID. If a signal hit and a background hit have the same
+    cellID, their energies are added and the earlier time is kept. The threshold
+    of each calorimeter collection (CaloThresholds) is then applied to the
+    combined energy, so the signal and the background should be digitized without
+    a threshold.
 
 **/
 
@@ -46,6 +47,7 @@
 #include <edm4hep/CaloHitSimCaloHitLinkCollection.h>
 #include <edm4hep/CalorimeterHitCollection.h>
 #include <edm4hep/EventHeaderCollection.h>
+#include <edm4hep/TrackerHit3DCollection.h>
 #include <edm4hep/TrackerHitPlaneCollection.h>
 #include <edm4hep/TrackerHitSimTrackerHitLinkCollection.h>
 
@@ -58,22 +60,26 @@
 #include <tuple>
 #include <vector>
 
-using digiRetType =
-    std::tuple<std::vector<edm4hep::TrackerHitPlaneCollection>,
-               std::vector<edm4hep::TrackerHitSimTrackerHitLinkCollection>,
-               std::vector<edm4hep::CalorimeterHitCollection>, std::vector<edm4hep::CaloHitSimCaloHitLinkCollection>>;
+using digiRetType = std::tuple<
+    std::vector<edm4hep::TrackerHitPlaneCollection>, std::vector<edm4hep::TrackerHitSimTrackerHitLinkCollection>,
+    std::vector<edm4hep::TrackerHit3DCollection>, std::vector<edm4hep::TrackerHitSimTrackerHitLinkCollection>,
+    std::vector<edm4hep::CalorimeterHitCollection>, std::vector<edm4hep::CaloHitSimCaloHitLinkCollection>>;
 
 struct OverlayDigitized final
     : public k4FWCore::MultiTransformer<digiRetType(
           const edm4hep::EventHeaderCollection&, const std::vector<const edm4hep::TrackerHitPlaneCollection*>&,
+          const std::vector<const edm4hep::TrackerHitSimTrackerHitLinkCollection*>&,
+          const std::vector<const edm4hep::TrackerHit3DCollection*>&,
           const std::vector<const edm4hep::TrackerHitSimTrackerHitLinkCollection*>&,
           const std::vector<const edm4hep::CalorimeterHitCollection*>&,
           const std::vector<const edm4hep::CaloHitSimCaloHitLinkCollection*>&)> {
   OverlayDigitized(const std::string& name, ISvcLocator* svcLoc)
       : MultiTransformer(name, svcLoc,
                          {KeyValue("EventHeader", {"EventHeader"}), KeyValues("TrackerHits", {}),
-                          KeyValues("TrackerLinks", {}), KeyValues("CaloHits", {}), KeyValues("CaloLinks", {})},
+                          KeyValues("TrackerLinks", {}), KeyValues("TrackerHits3D", {}),
+                          KeyValues("TrackerLinks3D", {}), KeyValues("CaloHits", {}), KeyValues("CaloLinks", {})},
                          {KeyValues("OutputTrackerHits", {}), KeyValues("OutputTrackerLinks", {}),
+                          KeyValues("OutputTrackerHits3D", {}), KeyValues("OutputTrackerLinks3D", {}),
                           KeyValues("OutputCaloHits", {}), KeyValues("OutputCaloLinks", {})}) {}
 
   StatusCode initialize() final;
@@ -81,6 +87,8 @@ struct OverlayDigitized final
   digiRetType operator()(const edm4hep::EventHeaderCollection& headers,
                          const std::vector<const edm4hep::TrackerHitPlaneCollection*>& trackerHits,
                          const std::vector<const edm4hep::TrackerHitSimTrackerHitLinkCollection*>& trackerLinks,
+                         const std::vector<const edm4hep::TrackerHit3DCollection*>& trackerHits3D,
+                         const std::vector<const edm4hep::TrackerHitSimTrackerHitLinkCollection*>& trackerLinks3D,
                          const std::vector<const edm4hep::CalorimeterHitCollection*>& caloHits,
                          const std::vector<const edm4hep::CaloHitSimCaloHitLinkCollection*>& caloLinks) const final;
 
@@ -96,6 +104,11 @@ private:
       "BackgroundTrackerHits",
       {},
       "Background TrackerHitPlane collections, one per TrackerHits input (default: the TrackerHits names)"};
+  Gaudi::Property<std::vector<std::string>> m_bkgTrackerHits3D{
+      this,
+      "BackgroundTrackerHits3D",
+      {},
+      "Background TrackerHit3D collections, one per TrackerHits3D input (default: the TrackerHits3D names)"};
   Gaudi::Property<std::vector<std::string>> m_bkgCaloHits{
       this,
       "BackgroundCaloHits",
@@ -109,6 +122,7 @@ private:
   SmartIF<IUniqueIDGenSvc> m_uidSvc;
   mutable std::unique_ptr<EventHolder> m_bkgEvents{};
   std::vector<std::string> m_bkgTrackerNames;
+  std::vector<std::string> m_bkgTracker3DNames;
   std::vector<std::string> m_bkgCaloNames;
 };
 

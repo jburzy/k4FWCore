@@ -951,6 +951,11 @@ def check_digitized_overlay(filename, entries):
             expected = digitized_expected(*entries(frame.get("EventHeader")[0].getEventNumber()))
             entry = None
         drawn.append(entry)
+        cell_ids_3d = [hit.getCellID() for hit in frame.get("MergedTrackerHits3D")]
+        if cell_ids_3d != expected["tracker3d"]:
+            raise RuntimeError(
+                f"Event {i}: expected the 3D tracker hits {expected['tracker3d']}, got {cell_ids_3d}"
+            )
         cell_ids = [hit.getCellID() for hit in tracker_hits]
         if cell_ids != expected["tracker"]:
             raise RuntimeError(
@@ -971,6 +976,7 @@ def check_digitized_overlay(filename, entries):
                 )
         for links_name, hits_name, key in (
             ("MergedTrackerHitLinks", "MergedTrackerHits", "tracker_links"),
+            ("MergedTrackerHit3DLinks", "MergedTrackerHits3D", "tracker3d_links"),
             ("MergedCaloHitLinks", "MergedCaloHits", "calo_links"),
         ):
             hits_id = frame.get(hits_name).getID()

@@ -254,12 +254,19 @@ def write_tof_file(path, hits):
 # as (cellID, energy, time), and DIGITIZED_THRESHOLD is applied to the merged energy.
 # The second group (digitized_background_b.root) and a copy of the first one
 # (digitized_background_renamed.root) store their hits under DIGITIZED_RENAMED.
+# Every file also holds TrackerHit3D hits, with the cellIDs of the TrackerHitPlane
+# hits plus DIGITIZED_3D_OFFSET.
 DIGITIZED_THRESHOLD = 0.6
 DIGITIZED_N_SIGNAL = 6
 DIGITIZED_N_BACKGROUND = 3
 DIGITIZED_N_BACKGROUND_B = 2
-DIGITIZED_RENAMED = ("BkgTrackerHits", "BkgCaloHits")
-DIGITIZED_ENCODINGS = {"TrackerHits": "system:4,layer:6", "CaloHits": "system:4,cell:20"}
+DIGITIZED_RENAMED = ("BkgTrackerHits", "BkgTrackerHits3D", "BkgCaloHits")
+DIGITIZED_3D_OFFSET = 1000
+DIGITIZED_ENCODINGS = {
+    "TrackerHits": "system:4,layer:6",
+    "TrackerHits3D": "system:4,layer:7",
+    "CaloHits": "system:4,cell:20",
+}
 DIGITIZED_SIGNAL_TRACKER = [1, 2]  # cellIDs
 DIGITIZED_SIGNAL_CALO = [
     (1, 5.0, 2.0),  # also in the background: energies summed, earliest time kept
@@ -296,28 +303,40 @@ def digitized_expected(entry, entry_b=None):
         tracker = tracker + digitized_background_b(entry_b)[0]
         calo[1] = (6.5, 0.5)
         calo[6] = (1.0 + entry_b, 2.0)
+    tracker = DIGITIZED_SIGNAL_TRACKER + tracker
     return {
-        "tracker": DIGITIZED_SIGNAL_TRACKER + tracker,
+        "tracker": tracker,
         "tracker_links": DIGITIZED_SIGNAL_TRACKER,
+        "tracker3d": [cell_id + DIGITIZED_3D_OFFSET for cell_id in tracker],
+        "tracker3d_links": [cell_id + DIGITIZED_3D_OFFSET for cell_id in DIGITIZED_SIGNAL_TRACKER],
         "calo": calo,
         "calo_links": [1, 2],
     }
 
 
 def write_digitized_file(
-    path, events, with_links, names=("TrackerHits", "CaloHits"), encodings=None
+    path,
+    events,
+    with_links,
+    names=("TrackerHits", "TrackerHits3D", "CaloHits"),
+    encodings=None,
 ):
-    """Writes one event per (tracker cellIDs, calorimeter hits) under `names`. With
-    with_links it adds sim hits with the same cellIDs and a link from every digitized hit
-    to its sim hit, and with encodings the cellID encoding metadata of the collections"""
+    """Writes one event per (tracker cellIDs, calorimeter hits) under `names`, with the
+    TrackerHit3D hits made from the tracker cellIDs. With with_links it adds sim hits with
+    the same cellIDs and a link from every digitized hit to its sim hit, and with encodings
+    the cellID encoding metadata of the collections"""
     writer = podio.root_io.Writer(path)
     for tracker_cells, calo_hits_in in events:
         frame = podio.Frame()
         tracker_hits = edm4hep.TrackerHitPlaneCollection()
+        tracker_hits_3d = edm4hep.TrackerHit3DCollection()
         for cell_id in tracker_cells:
             hit = tracker_hits.create()
             hit.setCellID(cell_id)
             hit.setTime(0.1)
+            hit_3d = tracker_hits_3d.create()
+            hit_3d.setCellID(cell_id + DIGITIZED_3D_OFFSET)
+            hit_3d.setTime(0.1)
         calo_hits = edm4hep.CalorimeterHitCollection()
         for cell_id, energy, time in calo_hits_in:
             hit = calo_hits.create()
@@ -325,15 +344,21 @@ def write_digitized_file(
             hit.setEnergy(energy)
             hit.setTime(time)
         if with_links:
-            sim_tracker_hits = edm4hep.SimTrackerHitCollection()
-            tracker_links = edm4hep.TrackerHitSimTrackerHitLinkCollection()
-            for hit in tracker_hits:
-                sim_hit = sim_tracker_hits.create()
-                sim_hit.setCellID(hit.getCellID())
-                link = tracker_links.create()
-                link.setFrom(edm4hep.TrackerHit(hit))
-                link.setTo(sim_hit)
-                link.setWeight(1.0)
+            for hits, sim_name, links_name in (
+                (tracker_hits, "SimTrackerHits", "TrackerHitLinks"),
+                (tracker_hits_3d, "SimTrackerHits3D", "TrackerHit3DLinks"),
+            ):
+                sim_hits = edm4hep.SimTrackerHitCollection()
+                links = edm4hep.TrackerHitSimTrackerHitLinkCollection()
+                for hit in hits:
+                    sim_hit = sim_hits.create()
+                    sim_hit.setCellID(hit.getCellID())
+                    link = links.create()
+                    link.setFrom(edm4hep.TrackerHit(hit))
+                    link.setTo(sim_hit)
+                    link.setWeight(1.0)
+                frame.put(sim_hits, sim_name)
+                frame.put(links, links_name)
             sim_calo_hits = edm4hep.SimCalorimeterHitCollection()
             calo_links = edm4hep.CaloHitSimCaloHitLinkCollection()
             for hit in calo_hits:
@@ -343,12 +368,11 @@ def write_digitized_file(
                 link.setFrom(hit)
                 link.setTo(sim_hit)
                 link.setWeight(1.0)
-            frame.put(sim_tracker_hits, "SimTrackerHits")
-            frame.put(tracker_links, "TrackerHitLinks")
             frame.put(sim_calo_hits, "SimCalorimeterHits")
             frame.put(calo_links, "CaloHitLinks")
         frame.put(tracker_hits, names[0])
-        frame.put(calo_hits, names[1])
+        frame.put(tracker_hits_3d, names[1])
+        frame.put(calo_hits, names[2])
         writer.write_frame(frame, "events")
     if encodings:
         metadata = podio.Frame()
