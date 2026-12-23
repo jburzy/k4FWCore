@@ -35,6 +35,7 @@ gaudi_add_module(k4FWCorePlugins
                    components/EventHeaderCreator.cpp
                    components/IOSvc.cpp
                    components/MetadataSvc.cpp
+                   components/OverlayDigitized.cpp
                    components/OverlayTiming.cpp
                    components/Reader.cpp
                    components/UniqueIDGenSvc.cpp
