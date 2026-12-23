@@ -322,12 +322,15 @@ add_test_fwcore(OverlayTimingCaloMergeCropped options/TestOverlayTimingCaloMerge
 add_test_fwcore(OverlayTimingTimeOfFlight options/TestOverlayTimingTimeOfFlight.py ADD_TO_CHECK_FILES PROPERTIES FIXTURES_REQUIRED OverlayBackgroundFiles)
 # Same, selected by their absolute time
 add_test_fwcore(OverlayTimingNoTimeOfFlight options/TestOverlayTimingTimeOfFlight.py --IOSvc.Output=overlay_no_tof.root --OverlayTiming.ApplyTimeOfFlight=False ADD_TO_CHECK_FILES PROPERTIES FIXTURES_REQUIRED OverlayBackgroundFiles)
-# Presampled (digitized) background: tracker hits concatenated, calorimeter hits merged and thresholded, links re-pointed
+# Presampled (digitized) background, read in order: tracker hits concatenated, calorimeter hits merged and thresholded, links re-pointed
 add_test_fwcore(OverlayDigitized options/TestOverlayDigitized.py ADD_TO_CHECK_FILES PROPERTIES FIXTURES_REQUIRED OverlayBackgroundFiles)
-# Random background entries, then the same configuration again, with the same and with a different seed, to check that the draws are reproducible
-add_test_fwcore(OverlayDigitizedRandom options/TestOverlayDigitized.py --IOSvc.Output=overlay_digitized_random.root --OverlayDigitized.UseEventNumberAsIndex=False ADD_TO_CHECK_FILES PROPERTIES FIXTURES_REQUIRED OverlayBackgroundFiles)
-add_test_fwcore(OverlayDigitizedRandomRepeat options/TestOverlayDigitized.py --IOSvc.Output=overlay_digitized_random_repeat.root --OverlayDigitized.UseEventNumberAsIndex=False ADD_TO_CHECK_FILES PROPERTIES FIXTURES_REQUIRED OverlayBackgroundFiles)
-add_test_fwcore(OverlayDigitizedRandomOtherSeed options/TestOverlayDigitized.py --IOSvc.Output=overlay_digitized_random_other_seed.root --OverlayDigitized.UseEventNumberAsIndex=False --UniqueIDGenSvc.Seed=987654321 ADD_TO_CHECK_FILES PROPERTIES FIXTURES_REQUIRED OverlayBackgroundFiles)
+add_test_fwcore(OverlayDigitizedStartIndex options/TestOverlayDigitized.py --IOSvc.Output=overlay_digitized_start_index.root --OverlayDigitized.StartBackgroundEventIndex=1 ADD_TO_CHECK_FILES PROPERTIES FIXTURES_REQUIRED OverlayBackgroundFiles)
+add_test_fwcore(OverlayDigitizedBackgroundExhausted options/TestOverlayDigitized.py --IOSvc.Output=overlay_digitized_background_exhausted.root --OverlayDigitized.AllowReusingBackgroundFiles=False
+                PROPERTIES FIXTURES_REQUIRED OverlayBackgroundFiles PASS_REGULAR_EXPRESSION "No more events in background file\\(s\\) of group 0")
+# Random mix of files, then the same configuration again, with the same and with a different seed, to check that the draws are reproducible
+add_test_fwcore(OverlayDigitizedRandomMix options/TestOverlayDigitizedRandomMix.py ADD_TO_CHECK_FILES PROPERTIES FIXTURES_REQUIRED OverlayBackgroundFiles)
+add_test_fwcore(OverlayDigitizedRandomMixRepeat options/TestOverlayDigitizedRandomMix.py --IOSvc.Output=overlay_digitized_random_mix_repeat.root ADD_TO_CHECK_FILES PROPERTIES FIXTURES_REQUIRED OverlayBackgroundFiles)
+add_test_fwcore(OverlayDigitizedRandomMixOtherSeed options/TestOverlayDigitizedRandomMix.py --IOSvc.Output=overlay_digitized_random_mix_other_seed.root --UniqueIDGenSvc.Seed=987654321 ADD_TO_CHECK_FILES PROPERTIES FIXTURES_REQUIRED OverlayBackgroundFiles)
 # Two background groups, read under collection names that differ from the signal ones
 add_test_fwcore(OverlayDigitizedTwoGroups options/TestOverlayDigitizedTwoGroups.py ADD_TO_CHECK_FILES PROPERTIES FIXTURES_REQUIRED OverlayBackgroundFiles)
 # Inconsistent configuration: two thresholds for one calorimeter collection

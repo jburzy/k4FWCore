@@ -252,6 +252,7 @@ def write_tof_file(path, hits):
 # events, each with the same tracker and calorimeter hits and their sim links, and
 # presampled background files with one event per entry. Calorimeter hits are given
 # as (cellID, energy, time), and DIGITIZED_THRESHOLD is applied to the merged energy.
+# digitized_random/bkg_<entry>.root hold the same entries one per file, for the random mix.
 # The second group (digitized_background_b.root) and a copy of the first one
 # (digitized_background_renamed.root) store their hits under DIGITIZED_RENAMED.
 # Every file also holds TrackerHit3D hits, with the cellIDs of the TrackerHitPlane
@@ -425,6 +426,12 @@ def main():
     write_digitized_file(
         os.path.join(args.output_dir, "digitized_background.root"), background, with_links=False
     )
+    random_dir = os.path.join(args.output_dir, "digitized_random")
+    os.makedirs(random_dir)
+    for entry, event in enumerate(background):
+        write_digitized_file(
+            os.path.join(random_dir, f"bkg_{entry}.root"), [event], with_links=False
+        )
     write_digitized_file(
         os.path.join(args.output_dir, "digitized_background_renamed.root"),
         background,

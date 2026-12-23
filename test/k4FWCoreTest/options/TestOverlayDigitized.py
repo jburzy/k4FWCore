@@ -17,11 +17,11 @@
 # limitations under the License.
 #
 
-# Tests OverlayDigitized: each signal event of digitized_signal.root is overlaid with
-# the background entry given by its event number (UseEventNumberAsIndex), or with a
-# random one when run with --OverlayDigitized.UseEventNumberAsIndex=False. Tracker hits
-# are concatenated, calorimeter hits merged by cellID and then thresholded, the signal
-# sim links are re-pointed to the merged hits and the cellID encodings copied.
+# Tests OverlayDigitized: the signal events of digitized_signal.root are overlaid with the
+# entries of digitized_background.root in order, starting over once all of them have been
+# used. Tracker hits are concatenated, calorimeter hits merged by cellID and then
+# thresholded, the signal sim links are re-pointed to the merged hits and the cellID
+# encodings copied.
 # The inputs and the expected results are in CreateOverlayBackgroundFiles.py.
 
 from Gaudi.Configuration import INFO
@@ -43,7 +43,7 @@ header = EventHeaderCreator("EventHeaderCreator")
 
 overlay = OverlayDigitized("OverlayDigitized")
 overlay.BackgroundFileNames = [["overlay_background/digitized_background.root"]]
-overlay.UseEventNumberAsIndex = True
+overlay.AllowReusingBackgroundFiles = True
 overlay.TrackerHits = ["TrackerHits"]
 overlay.TrackerLinks = ["TrackerHitLinks"]
 overlay.OutputTrackerHits = ["MergedTrackerHits"]

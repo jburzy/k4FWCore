@@ -932,8 +932,8 @@ def check_digitized_overlay(filename, entries):
     """Checks an output of OverlayDigitized (see digitized_expected in
     CreateOverlayBackgroundFiles.py): the merged tracker and calorimeter hits and the
     sim links re-pointed to them. `entries` gives the background entries overlaid on
-    an event from its event number, None if they were drawn at random. Returns the
-    entries of the first group, in event order."""
+    the i-th event, None if they were drawn at random. Returns the entries of the
+    first group, in event order."""
     print(f'Checking file "{filename}" for the overlay of digitized background')
     check_events(filename, DIGITIZED_N_SIGNAL)
     drawn = []
@@ -948,7 +948,7 @@ def check_digitized_overlay(filename, entries):
                 )
             expected = digitized_expected(entry)
         else:
-            expected = digitized_expected(*entries(frame.get("EventHeader")[0].getEventNumber()))
+            expected = digitized_expected(*entries(i))
             entry = None
         drawn.append(entry)
         cell_ids_3d = [hit.getCellID() for hit in frame.get("MergedTrackerHits3D")]
@@ -998,37 +998,36 @@ def check_digitized_overlay(filename, entries):
     return drawn
 
 
-check_digitized_overlay("overlay_digitized.root", lambda evt: (evt % DIGITIZED_N_BACKGROUND,))
+check_digitized_overlay("overlay_digitized.root", lambda i: (i % DIGITIZED_N_BACKGROUND,))
 check_metadata(
     "overlay_digitized.root",
     {f"Merged{name}__CellIDEncoding": encoding for name, encoding in DIGITIZED_ENCODINGS.items()},
 )
 check_digitized_overlay(
+    "overlay_digitized_start_index.root", lambda i: ((i + 1) % DIGITIZED_N_BACKGROUND,)
+)
+check_digitized_overlay(
     "overlay_digitized_two_groups.root",
-    lambda evt: (evt % DIGITIZED_N_BACKGROUND, evt % DIGITIZED_N_BACKGROUND_B),
+    lambda i: (i % DIGITIZED_N_BACKGROUND, i % DIGITIZED_N_BACKGROUND_B),
 )
 digitized_draws = {
     filename: check_digitized_overlay(filename, None)
     for filename in (
-        "overlay_digitized_random.root",
-        "overlay_digitized_random_repeat.root",
-        "overlay_digitized_random_other_seed.root",
+        "overlay_digitized_random_mix.root",
+        "overlay_digitized_random_mix_repeat.root",
+        "overlay_digitized_random_mix_other_seed.root",
     )
 }
 if (
-    digitized_draws["overlay_digitized_random_repeat.root"]
-    != digitized_draws["overlay_digitized_random.root"]
+    digitized_draws["overlay_digitized_random_mix_repeat.root"]
+    != digitized_draws["overlay_digitized_random_mix.root"]
 ):
-    raise RuntimeError(
-        "Rerunning OverlayDigitized with the same seed overlaid different background entries"
-    )
+    raise RuntimeError("Rerunning OverlayDigitized with the same seed overlaid different files")
 if (
-    digitized_draws["overlay_digitized_random_other_seed.root"]
-    == digitized_draws["overlay_digitized_random.root"]
+    digitized_draws["overlay_digitized_random_mix_other_seed.root"]
+    == digitized_draws["overlay_digitized_random_mix.root"]
 ):
-    raise RuntimeError(
-        "Running OverlayDigitized with a different seed overlaid the same background entries"
-    )
+    raise RuntimeError("Running OverlayDigitized with a different seed overlaid the same files")
 
 reader = podio.reading.get_reader("functional_random_filter.root")
 frames = reader.get("events")

@@ -139,15 +139,6 @@ struct EventHolder {
     }
     return frame;
   }
-
-  // Number of events in a group. Only for sequential mode, where a group is one stream.
-  size_t numberOfEvents(int group) const { return m_totalNumberOfEvents[group].front(); }
-
-  // Reads an entry of a group's stream without moving its cursor. Only for sequential mode.
-  podio::Frame getEntry(int group, size_t entry) {
-    std::lock_guard<std::mutex> lock(m_ioMutex);
-    return m_rootFileReaders[group].readEvent(entry);
-  }
 };
 
 // Index of the first background group without files, if there is one

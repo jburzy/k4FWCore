@@ -24,6 +24,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <numeric>
 #include <random>
 #include <unordered_map>
 
@@ -113,15 +114,35 @@ StatusCode OverlayDigitized::initialize() {
     return StatusCode::FAILURE;
   }
 
-  // Each group is read as a single stream, by entry
-  m_bkgEvents = std::make_unique<EventHolder>(inputFiles, false, true, name());
-  for (size_t group = 0; group < m_bkgEvents->size(); ++group) {
-    if (m_bkgEvents->numberOfEvents(group) == 0) {
-      error() << "Background group " << group << " contains no events" << endmsg;
-      return StatusCode::FAILURE;
+  m_bkgEvents =
+      std::make_unique<EventHolder>(inputFiles, m_randomMix.value(), m_allowReusingBackgroundFiles.value(), name());
+
+  // As in OverlayTiming, the event counts are only known upfront in sequential mode
+  if (!m_randomMix) {
+    for (size_t group = 0; group < m_bkgEvents->size(); ++group) {
+      const auto nEvents = m_bkgEvents->m_totalNumberOfEvents[group].front();
+      if (nEvents == 0) {
+        std::string err =
+            "No events found in background group " + std::to_string(group) + ", none of its files has any:";
+        for (const auto& file : m_bkgEvents->m_fileNames[group]) {
+          err += " " + file;
+        }
+        error() << err << endmsg;
+        return StatusCode::FAILURE;
+      }
+      if (m_startWithBackgroundEvent >= static_cast<int>(nEvents)) {
+        error() << "StartBackgroundEventIndex (" << m_startWithBackgroundEvent.value()
+                << ") is not smaller than the number of events (" << nEvents << ") in background group " << group
+                << endmsg;
+        return StatusCode::FAILURE;
+      }
     }
-    info() << "Background group " << group << ": " << m_bkgEvents->numberOfEvents(group) << " presampled events"
-           << endmsg;
+  }
+  if (m_startWithBackgroundEvent >= 0) {
+    info() << "Starting every background group at event " << m_startWithBackgroundEvent << endmsg;
+    for (auto& group : m_bkgEvents->m_nextEntry) {
+      std::ranges::fill(group, static_cast<size_t>(m_startWithBackgroundEvent.value()));
+    }
   }
 
   if (m_copyCellIDMetadata) {
@@ -142,15 +163,23 @@ OverlayDigitized::operator()(const edm4hep::EventHeaderCollection& headers,
                              const std::vector<const edm4hep::CaloHitSimCaloHitLinkCollection*>& caloLinks) const {
   const auto evt = headers[0].getEventNumber();
   const auto run = headers[0].getRunNumber();
-  auto rng = std::mt19937_64(m_uidSvc->getUniqueID(evt, run, this->name()));
+  auto rng = std::mt19937(m_uidSvc->getUniqueID(evt, run, this->name()));
 
+  // One background event per group, the next one of the group in sequential mode or the next one
+  // of a file drawn at random in random-mix mode
   std::vector<podio::Frame> frames;
   for (size_t group = 0; group < m_bkgEvents->size(); ++group) {
-    const auto nEvents = m_bkgEvents->numberOfEvents(group);
-    const size_t entry = m_useEventNumber ? static_cast<size_t>(evt) % nEvents
-                                          : std::uniform_int_distribution<size_t>(0, nEvents - 1)(rng);
-    debug() << "Event " << evt << " run " << run << ": overlaying entry " << entry << " of group " << group << endmsg;
-    frames.push_back(m_bkgEvents->getEntry(group, entry));
+    int fileIndex = 0;
+    if (m_randomMix) {
+      std::vector<int> fileIndices(m_bkgEvents->m_fileNames[group].size());
+      std::iota(fileIndices.begin(), fileIndices.end(), 0);
+      std::shuffle(fileIndices.begin(), fileIndices.end(), rng);
+      fileIndex = fileIndices.front();
+      debug() << "Overlaying a background event from " << m_bkgEvents->m_fileNames[group][fileIndex] << endmsg;
+    } else {
+      debug() << "Overlaying background event " << m_bkgEvents->nextEntry(group) << " of group " << group << endmsg;
+    }
+    frames.push_back(m_bkgEvents->getFrame(group, fileIndex));
   }
 
   // The tracker hits are the signal hits followed by the background hits

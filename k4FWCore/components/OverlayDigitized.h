@@ -23,9 +23,10 @@
 
     This algorithm overlays presampled background events, which are already
     digitized, on top of digitized signal events. For every signal event one
-    background event is read from each group of input files. The event is chosen
-    at random, or with UseEventNumberAsIndex it is the entry given by the signal
-    event number.
+    background event is read from each group of input files. As in OverlayTiming,
+    the events of a group are read in order by default, and with
+    RandomMixBackgroundFiles each event comes from a file of the group drawn at
+    random.
 
     Each overlaid collection is written to a new collection, and the links from
     the signal hits to their simulated hits are written again so that they point
@@ -95,10 +96,19 @@ struct OverlayDigitized final
 private:
   Gaudi::Property<std::vector<std::vector<std::string>>> m_inputFileNames{
       this, "BackgroundFileNames", {}, "List of groups of presampled input files, one group per background source"};
-  Gaudi::Property<bool> m_useEventNumber{
-      this, "UseEventNumberAsIndex", false,
-      "Overlay the background entry given by the signal event number (modulo the number of entries) instead of a "
-      "random one, to pair signal and background events produced with the same event numbers"};
+  Gaudi::Property<int> m_startWithBackgroundEvent{this, "StartBackgroundEventIndex", -1,
+                                                  "Index of the background event every group starts reading from, "
+                                                  "once at the beginning of the job (-1 means start from the "
+                                                  "beginning)"};
+  Gaudi::Property<bool> m_allowReusingBackgroundFiles{
+      this, "AllowReusingBackgroundFiles", false,
+      "If true, start over from the first event of a group once all of its events have been overlaid; otherwise "
+      "running out of background events is an error. With RandomMixBackgroundFiles the files of a group are drawn "
+      "again once all of them have been used, regardless of this option"};
+  Gaudi::Property<bool> m_randomMix{
+      this, "RandomMixBackgroundFiles", false,
+      "Treat each file in a background group as an independent (pseudo-)event source and pick a random file for every "
+      "overlaid event (one-event-per-file mixing)"};
   Gaudi::Property<std::vector<std::string>> m_bkgTrackerHits{
       this,
       "BackgroundTrackerHits",
